@@ -123,7 +123,10 @@
       source: m.source || 'repdb',
       approx: !!m.approx,
       frames: useCdnPrimary ? m.cdn : m.frames,
-      cdn: m.cdn || m.frames
+      cdn: m.cdn || m.frames,
+      gif: (useCdnPrimary ? m.gifCdn : m.gif) || '',
+      gifCdn: m.gifCdn || m.gif || '',
+      gifApprox: !!m.gifApprox
     };
   }
 
@@ -278,6 +281,8 @@
     drafts: storeGet('drafts', {}),
     customDays: storeGet('customDays', {}),
     lastWeights: storeGet('lastWeights', {}),
+    lastSetLogs: storeGet('lastSetLogs', {}),
+    exNotes: storeGet('exNotes', {}),
     prs: storeGet('prs', {}),
     history: storeGet('history', []),
     lastSession: storeGet('lastSession', null),
@@ -298,6 +303,7 @@
 
     // 弹窗状态
     sheetExercise: null,
+    demoMode: 'gif',       // 'gif' | 'frames' | 'sbs'
     demoPlaying: true,
     demoFrame: 0,
     demoSpeedMs: 900,
@@ -306,6 +312,7 @@
     pickerMode: null,
     batchModalOpen: false,
     finishModalData: null,
+    noteModalEx: null,
 
     // 配片与 1RM 计算器
     plateModalOpen: false,
@@ -428,7 +435,9 @@
         sideStep: 0,
         weight: prev ? prev.weight : '',
         actualReps: parseTargetReps(label),
-        manualWeight: false
+        manualWeight: false,
+        type: 'normal',
+        hitPr: false
       };
     } else {
       var existRec = draft.sets[exIdx][setIdx];
@@ -438,8 +447,46 @@
         existRec.actualReps = parseTargetReps(lbl);
       }
       if (typeof existRec.manualWeight !== 'boolean') existRec.manualWeight = false;
+      if (!existRec.type) existRec.type = 'normal';
+      if (typeof existRec.hitPr !== 'boolean') existRec.hitPr = false;
     }
     return draft.sets[exIdx][setIdx];
+  }
+
+  function setTypeMeta(type, setIdx) {
+    if (type === 'warmup') return { code: 'W', cls: 'set-type-warmup', toast: '已切为热身组（W · 不计入容量与PR）' };
+    if (type === 'drop') return { code: 'D', cls: 'set-type-drop', toast: '已切为递减组（D）' };
+    if (type === 'failure') return { code: 'F', cls: 'set-type-failure', toast: '已切为力竭组（F）' };
+    return { code: String(setIdx + 1), cls: '', toast: '已切回正式组' };
+  }
+
+  function calcDraftVolume(exercises, draft) {
+    var vol = 0;
+    (exercises || []).forEach(function (ex, ei) {
+      var cnt = Number(ex.sets) || 1;
+      for (var si = 0; si < cnt; si++) {
+        var r = draft.sets[ei] && draft.sets[ei][si];
+        if (r && r.done && r.type !== 'warmup') {
+          var w = parseFloat(r.weight);
+          var repsVal = parseInt(r.actualReps, 10) || parseTargetReps(ex.reps);
+          if (!isNaN(w) && w > 0) vol += w * repsVal;
+        }
+      }
+    });
+    return Math.round(vol);
+  }
+
+  function getPrevSetHint(exName, setIdx) {
+    var logs = state.lastSetLogs[exName];
+    if (Array.isArray(logs) && logs.length) {
+      var rec = logs[setIdx] || logs[logs.length - 1];
+      if (rec && rec.weight) {
+        return rec.weight + state.unit + '×' + (rec.reps || '');
+      }
+    }
+    var prev = state.lastWeights[exName];
+    if (prev && prev.weight) return prev.weight + state.unit;
+    return '';
   }
 
   function propagateWeight(draft, exIdx, fromSetIdx, ex, newWeight) {
@@ -814,6 +861,7 @@
     var draft = getDraft(plan.id, dayObj.day);
     var exercises = getEffectiveExercises(plan.id, dayObj);
     var prog = calcDayProgress(plan, dayObj);
+    var dayVolume = plan.isMobilityPlan ? 0 : calcDraftVolume(exercises, draft);
     var hasCustom = !!state.customDays[sessionKey(plan.id, dayObj.day)];
 
     var html = '';
@@ -861,6 +909,7 @@
         '<div class="progress-row">' +
           '<span class="progress-label">今日完成进度</span>' +
           '<div class="progress-nums">' +
+            (!plan.isMobilityPlan ? '<span class="progress-vol-pill tabular">已举 ' + dayVolume + ' ' + state.unit + '</span>' : '') +
             '<span class="progress-count tabular">' + prog.done + ' / ' + prog.total + (plan.isMobilityPlan ? ' 项' : ' 组') + '</span>' +
             '<span class="progress-pct tabular">' + prog.pct + '%</span>' +
           '</div>' +
@@ -917,6 +966,7 @@
         var mInfo = getMediaInfo(ex.name);
         var repClass = (mInfo && mInfo.source === 'repdb') ? ' repdb-bg' : '';
         var unilateral = isUnilateralEx(ex);
+        var userNote = state.exNotes[ex.name] || '';
 
         html +=
           '<article class="exercise-card' + (isAllDone ? ' all-done' : '') + '">' +
@@ -927,6 +977,7 @@
               '</div>' +
               '<div class="ex-card-ops">' +
                 '<button type="button" class="mini-pill-btn" data-act="open-guide" data-name="' + esc(ex.name) + '">看示范</button>' +
+                '<button type="button" class="mini-pill-btn" data-act="edit-ex-note" data-name="' + esc(ex.name) + '">' + (userNote ? '改备注' : '备注') + '</button>' +
                 '<button type="button" class="mini-pill-btn" data-act="open-replace" data-idx="' + exIdx + '">更换</button>' +
                 (state.editMode
                   ? '<button type="button" class="mini-pill-btn" data-act="move-ex" data-idx="' + exIdx + '" data-dir="-1">上移</button>' +
@@ -936,7 +987,7 @@
               '</div>' +
             '</div>' +
             '<div class="ex-main-row">' +
-              '<div class="ex-thumb' + repClass + '" data-act="open-guide" data-name="' + esc(ex.name) + '" title="查看矢量动画与解剖要领">' +
+              '<div class="ex-thumb' + repClass + '" data-act="open-guide" data-name="' + esc(ex.name) + '" title="查看动作动图与解剖要领">' +
                 renderThumbHtml(ex.name, guide, 44) +
               '</div>' +
               '<div class="ex-meta">' +
@@ -946,11 +997,12 @@
                   '<span class="tag-chip">' + esc(ex.part || guide.part || '综合') + '</span>' +
                   (guide.equipment ? '<span class="tag-chip">' + esc(guide.equipment) + '</span>' : '') +
                   (ex.rpe ? '<span class="tag-chip accent">' + esc(ex.rpe) + '</span>' : '') +
-                  '<span class="tag-chip tabular">休 ' + restSec + 's</span>' +
+                  '<button type="button" class="tag-chip tag-btn tabular" data-act="cycle-ex-rest" data-idx="' + exIdx + '" title="点击切换本动作组间休息时长">休 ' + restSec + 's</button>' +
                   (prevRec && prevRec.weight ? '<span class="tag-chip prev tabular">上次 ' + esc(prevRec.weight) + ' ' + state.unit + '</span>' : '') +
                   (prRec && prRec.e1rm ? '<span class="tag-chip tabular">1RM ' + prRec.e1rm + state.unit + '</span>' : '') +
                 '</div>' +
                 (ex.note ? '<div class="ex-note">' + esc(ex.note) + '</div>' : '') +
+                (userNote ? '<button type="button" class="ex-user-note" data-act="edit-ex-note" data-name="' + esc(ex.name) + '">📝 ' + esc(userNote) + '</button>' : '') +
               '</div>' +
             '</div>' +
             '<div class="sets-grid">';
@@ -960,14 +1012,18 @@
           var label = (ex.setLabels && ex.setLabels[setIdx]) ? ex.setLabels[setIdx] : (ex.reps || '12 次');
           var boxCls = rec.done ? ' done' : (unilateral && rec.sideStep === 1 ? ' half-done' : '');
           var btnText = rec.done ? '✓' : (unilateral ? (rec.sideStep === 1 ? '右待做' : '左/右') : '打卡');
+          var tMeta = setTypeMeta(rec.type, setIdx);
+          var prevHint = getPrevSetHint(ex.name, setIdx);
 
           html +=
             '<div class="set-box' + boxCls + '">' +
               '<div class="set-row-top">' +
-                '<span class="set-num-pill tabular">' + (setIdx + 1) + '</span>' +
+                '<button type="button" class="set-num-pill ' + tMeta.cls + ' tabular" data-act="cycle-set-type" data-ex="' + exIdx + '" data-set="' + setIdx + '" title="点击切换：正式/热身W/递减D/力竭F">' + tMeta.code + '</button>' +
                 '<span class="set-target-text" title="' + esc(label) + '">' + esc(label) + '</span>' +
+                (rec.hitPr ? '<span class="set-pr-tag">PR</span>' : '') +
                 '<button type="button" class="set-check-btn" data-act="toggle-set" data-ex="' + exIdx + '" data-set="' + setIdx + '">' + btnText + '</button>' +
               '</div>' +
+              (prevHint ? '<div class="set-prev-hint tabular">上次 ' + esc(prevHint) + '</div>' : '') +
               '<div class="stepper-group">' +
                 '<button type="button" class="step-btn" aria-label="减重" data-act="step-weight" data-ex="' + exIdx + '" data-set="' + setIdx + '" data-dir="-1">−</button>' +
                 '<label class="weight-input-wrap">' +
@@ -992,7 +1048,15 @@
             '</div>';
         }
 
-        html += '</div></article>';
+        html +=
+            '</div>' +
+            '<div class="ex-foot-bar">' +
+              '<button type="button" class="ex-foot-btn" data-act="add-set" data-idx="' + exIdx + '">+ 加1组</button>' +
+              '<button type="button" class="ex-foot-btn" data-act="del-set" data-idx="' + exIdx + '">− 减1组</button>' +
+              '<button type="button" class="ex-foot-btn" data-act="sync-weight" data-idx="' + exIdx + '">同步全组</button>' +
+              '<button type="button" class="ex-foot-btn" data-act="open-plate-for" data-idx="' + exIdx + '">配片</button>' +
+            '</div>' +
+          '</article>';
       });
       html += '</div>';
     }
@@ -1375,9 +1439,23 @@
 
       var demoBlockHtml = '';
       if (media) {
-        demoBlockHtml =
-          '<div class="demo-player">' +
-            '<div id="demoStage" class="demo-stage' + (state.demoSideBySide ? ' side-by-side' : '') + '">' +
+        var hasGif = !!media.gif;
+        var mode = state.demoMode;
+        if (mode === 'gif' && !hasGif) mode = 'frames';
+        var stageHtml = '';
+        if (mode === 'gif') {
+          stageHtml =
+            '<div id="demoStage" class="demo-stage demo-gif-stage">' +
+              '<div class="demo-gif-card">' +
+                '<img class="demo-gif-img" src="' + esc(media.gif) + '" data-cdn-src="' + esc(media.gifCdn) + '" alt="' + esc(name) + ' 连贯动图">' +
+              '</div>' +
+              '<span id="demoFrameLabel" class="demo-badge">12帧连贯动图</span>' +
+              (media.gifApprox ? '<span class="demo-badge right">相近动作参考</span>' : '') +
+            '</div>';
+        } else {
+          var isSbs = (mode === 'sbs');
+          stageHtml =
+            '<div id="demoStage" class="demo-stage' + (isSbs ? ' side-by-side' : '') + '">' +
               '<div class="demo-frame-wrap' + repCls + (state.demoFrame === 0 ? ' active' : '') + '" data-frame-idx="0">' +
                 '<img class="demo-frame-img" src="' + esc(media.frames[0]) + '" data-cdn-src="' + esc(media.cdn[0]) + '" alt="' + esc(name) + ' 起始姿态">' +
               '</div>' +
@@ -1385,25 +1463,36 @@
                 '<img class="demo-frame-img" src="' + esc(media.frames[1]) + '" data-cdn-src="' + esc(media.cdn[1]) + '" alt="' + esc(name) + ' 顶峰姿态">' +
               '</div>' +
               '<span id="demoFrameLabel" class="demo-badge">' +
-                (state.demoSideBySide ? '起始姿态 vs 发力顶峰' : (state.demoFrame === 0 ? '1/2 起始姿态' : '2/2 发力顶峰')) +
+                (isSbs ? '起始姿态 vs 发力顶峰' : (state.demoFrame === 0 ? '1/2 起始姿态' : '2/2 发力顶峰')) +
               '</span>' +
               (media.approx ? '<span class="demo-badge right">近似姿态参考</span>' : '') +
-            '</div>' +
+            '</div>';
+        }
+
+        demoBlockHtml =
+          '<div class="demo-player">' +
+            stageHtml +
             '<div class="demo-controls">' +
               '<div class="demo-ctrl-group">' +
-                '<button type="button" id="demoPlayBtn" class="demo-ctrl-btn active" data-act="demo-toggle">' + (state.demoPlaying ? '暂停演示' : '播放演示') + '</button>' +
-                '<button type="button" class="demo-ctrl-btn" data-act="demo-jump" data-frame="0">起始</button>' +
-                '<button type="button" class="demo-ctrl-btn" data-act="demo-jump" data-frame="1">顶峰</button>' +
+                (hasGif ? '<button type="button" class="demo-ctrl-btn' + (mode === 'gif' ? ' active' : '') + '" data-act="demo-mode" data-mode="gif">连贯动图</button>' : '') +
+                '<button type="button" class="demo-ctrl-btn' + (mode === 'frames' ? ' active' : '') + '" data-act="demo-mode" data-mode="frames">高清起止图</button>' +
+                '<button type="button" class="demo-ctrl-btn' + (mode === 'sbs' ? ' active' : '') + '" data-act="demo-mode" data-mode="sbs">双图并排</button>' +
               '</div>' +
-              '<div class="demo-ctrl-group">' +
-                '<button type="button" class="demo-ctrl-btn' + (state.demoSpeedMs === 1400 ? ' active' : '') + '" data-act="demo-speed" data-ms="1400">慢</button>' +
-                '<button type="button" class="demo-ctrl-btn' + (state.demoSpeedMs === 900 ? ' active' : '') + '" data-act="demo-speed" data-ms="900">中</button>' +
-                '<button type="button" class="demo-ctrl-btn' + (state.demoSpeedMs === 550 ? ' active' : '') + '" data-act="demo-speed" data-ms="550">快</button>' +
-                '<button type="button" id="demoSbsBtn" class="demo-ctrl-btn' + (state.demoSideBySide ? ' active' : '') + '" data-act="demo-sbs">双图并排</button>' +
-              '</div>' +
+              (mode === 'frames'
+                ? '<div class="demo-ctrl-group">' +
+                    '<button type="button" id="demoPlayBtn" class="demo-ctrl-btn' + (state.demoPlaying ? ' active' : '') + '" data-act="demo-toggle">' + (state.demoPlaying ? '暂停' : '播放') + '</button>' +
+                    '<button type="button" class="demo-ctrl-btn" data-act="demo-jump" data-frame="0">起始</button>' +
+                    '<button type="button" class="demo-ctrl-btn" data-act="demo-jump" data-frame="1">顶峰</button>' +
+                    '<button type="button" class="demo-ctrl-btn' + (state.demoSpeedMs === 1400 ? ' active' : '') + '" data-act="demo-speed" data-ms="1400">慢</button>' +
+                    '<button type="button" class="demo-ctrl-btn' + (state.demoSpeedMs === 900 ? ' active' : '') + '" data-act="demo-speed" data-ms="900">中</button>' +
+                    '<button type="button" class="demo-ctrl-btn' + (state.demoSpeedMs === 550 ? ' active' : '') + '" data-act="demo-speed" data-ms="550">快</button>' +
+                  '</div>'
+                : '') +
             '</div>' +
           '</div>';
       }
+
+      var savedNote = state.exNotes[name] || '';
 
       root.innerHTML =
         '<div class="modal-backdrop" data-act="close-backdrop">' +
@@ -1433,6 +1522,7 @@
             '</div>' +
             '<div class="guide-callout breath"><strong>呼吸配合：</strong>' + esc(g.breath) + '</div>' +
             '<div class="guide-callout mistake"><strong>常见误区：</strong>' + esc(g.mistake) + '</div>' +
+            (savedNote ? '<div class="guide-callout" style="margin-top:8px"><strong>我的器械备注：</strong>' + esc(savedNote) + '</div>' : '') +
             '<div class="video-hint-row">' +
               '<span>想看真人长视频讲解？</span>' +
               '<a class="video-hint-link" href="' + biliUrl + '" target="_blank" rel="noopener noreferrer">B站搜索</a>' +
@@ -1501,6 +1591,31 @@
                 '<input id="batchSetsInput" type="number" min="1" max="10" placeholder="例如 4" style="padding:10px 12px;border-radius:12px;border:1px solid var(--border);background:var(--surface-soft)">' +
               '</label>' +
               '<button type="button" class="btn-primary" data-act="apply-batch">应用到今天所有动作</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+      return;
+    }
+
+    if (state.noteModalEx) {
+      var noteExName = state.noteModalEx;
+      var curNote = state.exNotes[noteExName] || '';
+      root.innerHTML =
+        '<div class="modal-backdrop" data-act="close-backdrop">' +
+          '<div class="sheet-panel">' +
+            '<div class="sheet-head">' +
+              '<div>' +
+                '<h2 style="margin:0;font-size:18px;font-weight:900">动作器材与档位备注</h2>' +
+                '<div style="font-size:12px;color:var(--ink-muted);margin-top:3px">' + esc(noteExName) + '（全计划通用）</div>' +
+              '</div>' +
+              '<button type="button" class="sheet-close" aria-label="关闭" data-act="close-modal">×</button>' +
+            '</div>' +
+            '<div style="display:flex;flex-direction:column;gap:10px">' +
+              '<textarea id="exNoteTextarea" rows="3" placeholder="例如：座椅调 3 档 / 把手选第 4 格 / 肘微内收 45 度" style="width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--border);background:var(--surface-soft);color:var(--ink);font-size:14px;resize:vertical">' + esc(curNote) + '</textarea>' +
+              '<div style="display:grid;grid-template-columns:auto 1fr;gap:10px">' +
+                '<button type="button" class="btn-soft" data-act="clear-ex-note">清空备注</button>' +
+                '<button type="button" class="btn-primary" data-act="save-ex-note">保存备注</button>' +
+              '</div>' +
             '</div>' +
           '</div>' +
         '</div>';
@@ -1742,14 +1857,196 @@
         state.lastWeights[ex.name] = { weight: rec.weight, date: todayStr() };
         storeSet('lastWeights', state.lastWeights);
       }
+      var prToastMsg = '';
+      if (rec.done && rec.type !== 'warmup') {
+        var wNow = parseFloat(rec.weight);
+        var rNow = parseInt(rec.actualReps, 10) || parseTargetReps(ex.reps);
+        var rmNow = (!isNaN(wNow) && wNow > 0) ? calc1RM(wNow, rNow) : 0;
+        var oldPrRec = state.prs[ex.name];
+        if (rmNow > 0 && (!oldPrRec || rmNow > oldPrRec.e1rm)) {
+          rec.hitPr = true;
+          prToastMsg = '突破 PR！估算 1RM 达 ' + rmNow + ' ' + state.unit;
+        }
+      } else if (!rec.done) {
+        rec.hitPr = false;
+      }
       saveDrafts();
       startWorkoutTimer();
 
       if (rec.done) {
-        vibrate(35);
+        vibrate(prToastMsg ? [45, 50, 45] : 35);
+        if (prToastMsg) showToast(prToastMsg);
         startRestTimer(Number(ex.restSec) || 90, ex.name + ' · 第 ' + (setIdx + 1) + ' 组后休息');
       }
       render();
+      return;
+    }
+    if (act === 'cycle-set-type') {
+      var ctEx = Number(target.getAttribute('data-ex'));
+      var ctSet = Number(target.getAttribute('data-set'));
+      var pCt = getPlanById(state.activePlanId);
+      var dCt = getDayData(pCt, state.activeDayNum);
+      var exCt = getEffectiveExercises(pCt.id, dCt)[ctEx];
+      if (!exCt) return;
+      var drCt = getDraft(pCt.id, dCt.day);
+      var recCt = getSetRecord(drCt, ctEx, ctSet, exCt);
+      var order = ['normal', 'warmup', 'drop', 'failure'];
+      var nextType = order[(order.indexOf(recCt.type || 'normal') + 1) % order.length];
+      recCt.type = nextType;
+      if (nextType === 'warmup') recCt.hitPr = false;
+      saveDrafts();
+      render();
+      showToast(setTypeMeta(nextType, ctSet).toast);
+      return;
+    }
+    if (act === 'add-set') {
+      var aEx = Number(target.getAttribute('data-idx'));
+      var pAdd = getPlanById(state.activePlanId);
+      var dAdd = getDayData(pAdd, state.activeDayNum);
+      var listAdd = ensureCustomList(pAdd, dAdd);
+      var exAdd = listAdd[aEx];
+      if (!exAdd) return;
+      var curCnt = Number(exAdd.sets) || 1;
+      if (curCnt >= 12) { showToast('单个动作最多 12 组'); return; }
+      var drAdd = getDraft(pAdd.id, dAdd.day);
+      var lastR = getSetRecord(drAdd, aEx, curCnt - 1, exAdd);
+      exAdd.sets = curCnt + 1;
+      if (Array.isArray(exAdd.setLabels)) {
+        exAdd.setLabels.push(exAdd.setLabels[exAdd.setLabels.length - 1] || (exAdd.reps || '12 次'));
+      }
+      var newR = getSetRecord(drAdd, aEx, curCnt, exAdd);
+      newR.weight = lastR.weight || '';
+      newR.actualReps = lastR.actualReps;
+      newR.done = false;
+      newR.sideStep = 0;
+      newR.type = 'normal';
+      storeSet('customDays', state.customDays);
+      saveDrafts();
+      render();
+      return;
+    }
+    if (act === 'del-set') {
+      var dEx = Number(target.getAttribute('data-idx'));
+      var pDel = getPlanById(state.activePlanId);
+      var dDel = getDayData(pDel, state.activeDayNum);
+      var listDel = ensureCustomList(pDel, dDel);
+      var exDel = listDel[dEx];
+      if (!exDel) return;
+      var cntNow = Number(exDel.sets) || 1;
+      if (cntNow <= 1) { showToast('至少保留 1 组'); return; }
+      exDel.sets = cntNow - 1;
+      if (Array.isArray(exDel.setLabels) && exDel.setLabels.length > exDel.sets) {
+        exDel.setLabels.length = exDel.sets;
+      }
+      var drDel = getDraft(pDel.id, dDel.day);
+      if (drDel.sets[dEx] && drDel.sets[dEx].length > exDel.sets) {
+        drDel.sets[dEx].length = exDel.sets;
+      }
+      storeSet('customDays', state.customDays);
+      saveDrafts();
+      render();
+      return;
+    }
+    if (act === 'sync-weight') {
+      var swEx = Number(target.getAttribute('data-idx'));
+      var pSw = getPlanById(state.activePlanId);
+      var dSw = getDayData(pSw, state.activeDayNum);
+      var exSw = getEffectiveExercises(pSw.id, dSw)[swEx];
+      if (!exSw) return;
+      var drSw = getDraft(pSw.id, dSw.day);
+      var totalSw = Number(exSw.sets) || 1;
+      var srcWeight = '';
+      for (var si = 0; si < totalSw; si++) {
+        var rSw = getSetRecord(drSw, swEx, si, exSw);
+        if (rSw.weight !== '' && rSw.weight !== null && rSw.weight !== undefined) {
+          srcWeight = rSw.weight;
+          if (!rSw.done) break;
+        }
+      }
+      if (!srcWeight) { showToast('请先在任意一组输入重量'); return; }
+      var changed = 0;
+      for (var sj = 0; sj < totalSw; sj++) {
+        var rTar = getSetRecord(drSw, swEx, sj, exSw);
+        if (!rTar.done) {
+          rTar.weight = srcWeight;
+          rTar.manualWeight = false;
+          changed++;
+        }
+      }
+      saveDrafts();
+      render();
+      showToast('已将 ' + srcWeight + state.unit + ' 同步至 ' + changed + ' 个未完成组');
+      return;
+    }
+    if (act === 'cycle-ex-rest') {
+      var crEx = Number(target.getAttribute('data-idx'));
+      var pCr = getPlanById(state.activePlanId);
+      var dCr = getDayData(pCr, state.activeDayNum);
+      var listCr = ensureCustomList(pCr, dCr);
+      var exCr = listCr[crEx];
+      if (!exCr) return;
+      var presets = [45, 60, 90, 120, 150, 180];
+      var curSec = Number(exCr.restSec) || 90;
+      var nextSec = presets[0];
+      for (var pi = 0; pi < presets.length; pi++) {
+        if (presets[pi] > curSec) { nextSec = presets[pi]; break; }
+      }
+      if (curSec >= presets[presets.length - 1]) nextSec = presets[0];
+      exCr.restSec = nextSec;
+      storeSet('customDays', state.customDays);
+      render();
+      showToast(exCr.name + ' 休息调为 ' + nextSec + ' 秒');
+      return;
+    }
+    if (act === 'open-plate-for') {
+      var pfEx = Number(target.getAttribute('data-idx'));
+      var pPf = getPlanById(state.activePlanId);
+      var dPf = getDayData(pPf, state.activeDayNum);
+      var exPf = getEffectiveExercises(pPf.id, dPf)[pfEx];
+      var drPf = getDraft(pPf.id, dPf.day);
+      var wPick = 0;
+      if (exPf) {
+        for (var pk = 0; pk < (Number(exPf.sets) || 1); pk++) {
+          var rPf = drPf.sets[pfEx] && drPf.sets[pfEx][pk];
+          var valPf = rPf ? parseFloat(rPf.weight) : NaN;
+          if (!isNaN(valPf) && valPf > 0) { wPick = valPf; break; }
+        }
+        if (!wPick && state.lastWeights[exPf.name]) {
+          wPick = parseFloat(state.lastWeights[exPf.name].weight) || 0;
+        }
+      }
+      if (wPick > 0) state.calcTargetWeight = wPick;
+      state.calcTab = 'plates';
+      state.plateModalOpen = true;
+      renderModals();
+      return;
+    }
+    if (act === 'edit-ex-note') {
+      state.noteModalEx = target.getAttribute('data-name');
+      renderModals();
+      return;
+    }
+    if (act === 'save-ex-note') {
+      if (!state.noteModalEx) return;
+      var ta = document.getElementById('exNoteTextarea');
+      var val = ta ? ta.value.trim() : '';
+      if (val) state.exNotes[state.noteModalEx] = val;
+      else delete state.exNotes[state.noteModalEx];
+      storeSet('exNotes', state.exNotes);
+      state.noteModalEx = null;
+      renderModals();
+      render();
+      showToast(val ? '动作备注已保存' : '已清除备注');
+      return;
+    }
+    if (act === 'clear-ex-note') {
+      if (!state.noteModalEx) return;
+      delete state.exNotes[state.noteModalEx];
+      storeSet('exNotes', state.exNotes);
+      state.noteModalEx = null;
+      renderModals();
+      render();
+      showToast('已清除备注');
       return;
     }
     if (act === 'start-rest') {
@@ -1779,14 +2076,25 @@
       return;
     }
     if (act === 'open-guide') {
-      state.sheetExercise = target.getAttribute('data-name');
-      state.demoPlaying = true;
+      var openName = target.getAttribute('data-name');
+      var openMedia = getMediaInfo(openName);
+      state.sheetExercise = openName;
+      state.demoMode = (openMedia && openMedia.gif) ? 'gif' : 'frames';
+      state.demoPlaying = (state.demoMode === 'frames');
       state.demoFrame = 0;
       state.demoSideBySide = false;
       renderModals();
       return;
     }
+    if (act === 'demo-mode') {
+      state.demoMode = target.getAttribute('data-mode') || 'frames';
+      state.demoSideBySide = (state.demoMode === 'sbs');
+      state.demoPlaying = (state.demoMode === 'frames');
+      renderModals();
+      return;
+    }
     if (act === 'demo-toggle') {
+      state.demoMode = 'frames';
       state.demoSideBySide = false;
       state.demoPlaying = !state.demoPlaying;
       syncDemoDom();
@@ -1794,6 +2102,7 @@
       return;
     }
     if (act === 'demo-jump') {
+      state.demoMode = 'frames';
       state.demoSideBySide = false;
       state.demoPlaying = false;
       state.demoFrame = Number(target.getAttribute('data-frame')) ? 1 : 0;
@@ -1802,23 +2111,12 @@
       return;
     }
     if (act === 'demo-speed') {
+      state.demoMode = 'frames';
       state.demoSpeedMs = Number(target.getAttribute('data-ms')) || 900;
       state.demoSideBySide = false;
       state.demoPlaying = true;
       syncDemoDom();
       startDemoLoopIfNeeded();
-      return;
-    }
-    if (act === 'demo-sbs') {
-      state.demoSideBySide = !state.demoSideBySide;
-      if (state.demoSideBySide) {
-        state.demoPlaying = false;
-        stopDemoLoop();
-      } else {
-        state.demoPlaying = true;
-        startDemoLoopIfNeeded();
-      }
-      syncDemoDom();
       return;
     }
     if (act === 'close-backdrop') {
@@ -1973,19 +2271,26 @@
           var doneCnt = 0;
           var maxW = 0;
           var best1RM = 0;
+          var setLogArr = [];
           for (var si = 0; si < cnt; si++) {
             var r = dr5.sets[ei] && dr5.sets[ei][si];
             if (r && r.done) {
               doneCnt++;
               var w = parseFloat(r.weight);
               var repsVal = parseInt(r.actualReps, 10) || parseTargetReps(ex.reps);
-              if (!isNaN(w) && w > 0) {
+              if (r.type !== 'warmup') {
+                setLogArr.push({ weight: (!isNaN(w) && w > 0) ? String(w) : '', reps: repsVal, type: r.type || 'normal' });
+              }
+              if (!isNaN(w) && w > 0 && r.type !== 'warmup') {
                 if (w > maxW) maxW = w;
                 volume += w * repsVal;
                 var rm = calc1RM(w, repsVal);
                 if (rm > best1RM) best1RM = rm;
               }
             }
+          }
+          if (setLogArr.length) {
+            state.lastSetLogs[ex.name] = setLogArr;
           }
           if (doneCnt > 0) {
             var isPr = false;
@@ -2000,6 +2305,7 @@
             snap.push({ name: ex.name, doneSets: doneCnt, totalSets: cnt, maxWeight: maxW, best1RM: best1RM, isPr: isPr });
           }
         });
+        storeSet('lastSetLogs', state.lastSetLogs);
         if (hasNewPr) storeSet('prs', state.prs);
       }
 
@@ -2058,6 +2364,8 @@
         exportedAt: new Date().toISOString(),
         history: state.history,
         lastWeights: state.lastWeights,
+        lastSetLogs: state.lastSetLogs,
+        exNotes: state.exNotes,
         prs: state.prs,
         customDays: state.customDays
       };
@@ -2174,6 +2482,8 @@
           var parsed = JSON.parse(String(reader.result || '{}'));
           if (Array.isArray(parsed.history)) { state.history = parsed.history; storeSet('history', state.history); }
           if (parsed.lastWeights && typeof parsed.lastWeights === 'object') { state.lastWeights = parsed.lastWeights; storeSet('lastWeights', state.lastWeights); }
+          if (parsed.lastSetLogs && typeof parsed.lastSetLogs === 'object') { state.lastSetLogs = parsed.lastSetLogs; storeSet('lastSetLogs', state.lastSetLogs); }
+          if (parsed.exNotes && typeof parsed.exNotes === 'object') { state.exNotes = parsed.exNotes; storeSet('exNotes', state.exNotes); }
           if (parsed.prs && typeof parsed.prs === 'object') { state.prs = parsed.prs; storeSet('prs', state.prs); }
           if (parsed.customDays && typeof parsed.customDays === 'object') { state.customDays = parsed.customDays; storeSet('customDays', state.customDays); }
           render();
@@ -2196,7 +2506,7 @@
 
   function startDemoLoopIfNeeded() {
     stopDemoLoop();
-    if (!state.sheetExercise || !state.demoPlaying || state.demoSideBySide) return;
+    if (!state.sheetExercise || !state.demoPlaying || state.demoMode !== 'frames') return;
     state.demoInterval = setInterval(function () {
       if (!state.sheetExercise || !document.getElementById('demoStage')) {
         stopDemoLoop();
@@ -2209,24 +2519,22 @@
 
   function syncDemoDom() {
     var stage = document.getElementById('demoStage');
-    if (!stage) return;
-    stage.classList.toggle('side-by-side', !!state.demoSideBySide);
+    if (!stage || state.demoMode === 'gif') return;
+    stage.classList.toggle('side-by-side', state.demoMode === 'sbs');
     stage.querySelectorAll('.demo-frame-wrap').forEach(function (el) {
       el.classList.toggle('active', Number(el.getAttribute('data-frame-idx')) === state.demoFrame);
     });
     var lbl = document.getElementById('demoFrameLabel');
     if (lbl) {
-      lbl.textContent = state.demoSideBySide ? '起始姿态 vs 发力顶峰' : (state.demoFrame === 0 ? '1/2 起始姿态' : '2/2 发力顶峰');
+      lbl.textContent = (state.demoMode === 'sbs') ? '起始姿态 vs 发力顶峰' : (state.demoFrame === 0 ? '1/2 起始姿态' : '2/2 发力顶峰');
     }
     var playBtn = document.getElementById('demoPlayBtn');
     if (playBtn) {
-      playBtn.textContent = state.demoPlaying ? '暂停演示' : '播放演示';
+      playBtn.textContent = state.demoPlaying ? '暂停' : '播放';
       playBtn.classList.toggle('active', !!state.demoPlaying);
     }
-    var sbsBtn = document.getElementById('demoSbsBtn');
-    if (sbsBtn) sbsBtn.classList.toggle('active', !!state.demoSideBySide);
     document.querySelectorAll('[data-act="demo-speed"]').forEach(function (b) {
-      b.classList.toggle('active', !state.demoSideBySide && Number(b.getAttribute('data-ms')) === state.demoSpeedMs);
+      b.classList.toggle('active', state.demoMode === 'frames' && Number(b.getAttribute('data-ms')) === state.demoSpeedMs);
     });
   }
 
@@ -2237,6 +2545,7 @@
     state.pickerMode = null;
     state.batchModalOpen = false;
     state.finishModalData = null;
+    state.noteModalEx = null;
     renderModals();
   }
 
@@ -2257,7 +2566,7 @@
   }, true);
 
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && (state.sheetExercise || state.plateModalOpen || state.pickerMode || state.batchModalOpen || state.finishModalData)) {
+    if (e.key === 'Escape' && (state.sheetExercise || state.plateModalOpen || state.pickerMode || state.batchModalOpen || state.finishModalData || state.noteModalEx)) {
       closeAllModals();
     }
   });
@@ -2270,7 +2579,7 @@
       var clearPromise = ('caches' in window)
         ? caches.keys().then(function (keys) {
             return Promise.all(
-              keys.filter(function (k) { return k !== 'growfit-media-v2'; }).map(function (k) { return caches.delete(k); })
+              keys.filter(function (k) { return k !== 'growfit-media-v2.5'; }).map(function (k) { return caches.delete(k); })
             );
           }).catch(function () {})
         : Promise.resolve();

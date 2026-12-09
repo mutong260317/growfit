@@ -1,5 +1,5 @@
-var CACHE_NAME = 'growfit-cache-v2.0.0';
-var IMAGE_CACHE = 'growfit-media-v2';
+var CACHE_NAME = 'growfit-cache-v2.5.0';
+var IMAGE_CACHE = 'growfit-media-v2.5';
 var ASSETS = [
   './',
   './index.html',
@@ -51,8 +51,12 @@ self.addEventListener('fetch', function (event) {
     return;
   }
 
-  // 矢量动作插画与滚压拉伸图：Cache-First，地下室断网秒开
-  if (reqUrl.pathname.indexOf('/assets/repdb/') !== -1 || reqUrl.pathname.indexOf('/assets/exercises/') !== -1) {
+  // 矢量动作插画、滚压拉伸图与连贯动图：Cache-First，地下室断网秒开
+  if (
+    reqUrl.pathname.indexOf('/assets/repdb/') !== -1 ||
+    reqUrl.pathname.indexOf('/assets/exercises/') !== -1 ||
+    reqUrl.pathname.indexOf('/assets/gifs/') !== -1
+  ) {
     event.respondWith(
       caches.open(IMAGE_CACHE).then(function (cache) {
         return cache.match(event.request).then(function (cached) {

@@ -97,6 +97,8 @@ def main() -> int:
             print(f"  - {m}", file=sys.stderr)
         return 1
 
+    gif_files = set()
+    gif_covered = 0
     for name in sorted(all_used):
         frames = media_dict[name].get("frames", [])
         if len(frames) < 2:
@@ -107,6 +109,16 @@ def main() -> int:
             if not img_p.exists() or img_p.stat().st_size <= 1000:
                 print(f"[ERROR] 缺少或损坏动作图: {img_p} ({name})", file=sys.stderr)
                 return 1
+        gif_rel = media_dict[name].get("gif")
+        if gif_rel:
+            gif_p = BASE_DIR / gif_rel.lstrip("./")
+            if not gif_p.exists() or gif_p.stat().st_size <= 5000:
+                print(f"[ERROR] 缺少或损坏动图 GIF: {gif_p} ({name})", file=sys.stderr)
+                return 1
+            gif_covered += 1
+            gif_files.add(gif_p)
+    gif_mb = sum(p.stat().st_size for p in gif_files) / (1024 * 1024)
+    print(f"[OK] 连贯动图校验: {gif_covered}/{len(all_used)} 命中 | 去重GIF={len(gif_files)} ({gif_mb:.2f} MB)")
 
     # 3. 打包单文件 fitness-standalone.html
     html = INDEX_HTML.read_text(encoding="utf-8")

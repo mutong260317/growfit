@@ -1929,6 +1929,138 @@ html[data-theme="dark"] .set-box.done .set-check-btn {
   box-shadow: var(--shadow-float);
 }
 
+/* ==================== v2.5.0 连贯动图与实战微控件 ==================== */
+.demo-gif-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: auto;
+  min-height: 236px;
+  background: var(--surface-soft);
+  padding: 16px;
+}
+
+.demo-gif-card {
+  width: 210px;
+  height: 210px;
+  max-width: 100%;
+  border-radius: 18px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 6px;
+}
+
+.demo-gif-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.progress-vol-pill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-1);
+}
+
+.tag-chip.tag-btn {
+  border: 1px dashed var(--border-strong);
+  cursor: pointer;
+}
+
+.tag-chip.tag-btn:hover {
+  border-color: var(--accent-1);
+  color: var(--accent-1);
+}
+
+.ex-user-note {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  text-align: left;
+  word-break: break-word;
+}
+
+.set-num-pill {
+  cursor: pointer;
+  color: var(--ink);
+}
+
+.set-num-pill.set-type-warmup {
+  background: var(--warn-bg);
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.set-num-pill.set-type-drop {
+  background: rgba(14, 165, 233, 0.16);
+  border-color: #0ea5e9;
+  color: #0ea5e9;
+}
+
+.set-num-pill.set-type-failure {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.set-pr-tag {
+  font-size: 9px;
+  font-weight: 900;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f59e0b 0%, #ef4444 100%);
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.set-prev-hint {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ink-subtle);
+  line-height: 1.2;
+}
+
+.ex-foot-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+
+.ex-foot-btn {
+  padding: 6px 4px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.ex-foot-btn:hover {
+  border-color: var(--accent-1);
+  color: var(--accent-1);
+}
+
 /* ==================== 响应式断点 ==================== */
 @media (max-width: 767px) {
   .nav-pill-wrap {
