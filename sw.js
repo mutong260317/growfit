@@ -1,5 +1,5 @@
-var CACHE_NAME = 'growfit-cache-v1.1.0';
-var IMAGE_CACHE = 'growfit-media-v1';
+var CACHE_NAME = 'growfit-cache-v2.0.0';
+var IMAGE_CACHE = 'growfit-media-v2';
 var ASSETS = [
   './',
   './index.html',
@@ -8,6 +8,7 @@ var ASSETS = [
   './data/plans.js',
   './data/exercises.js',
   './data/media_map.js',
+  './data/anatomy_paths.js',
   './manifest.json',
   './icon.svg'
 ];
@@ -50,8 +51,8 @@ self.addEventListener('fetch', function (event) {
     return;
   }
 
-  // 动作真图：Cache-First，永久离线秒开且发版不重复消耗流量
-  if (reqUrl.pathname.indexOf('/assets/exercises/') !== -1) {
+  // 矢量动作插画与滚压拉伸图：Cache-First，地下室断网秒开
+  if (reqUrl.pathname.indexOf('/assets/repdb/') !== -1 || reqUrl.pathname.indexOf('/assets/exercises/') !== -1) {
     event.respondWith(
       caches.open(IMAGE_CACHE).then(function (cache) {
         return cache.match(event.request).then(function (cached) {
@@ -66,7 +67,7 @@ self.addEventListener('fetch', function (event) {
     return;
   }
 
-  // 代码与计划数据：Network-First，保证改完计划随时拉取最新
+  // 代码与计划数据：Network-First，随时拉取最新
   event.respondWith(
     fetch(event.request, { cache: 'no-cache' })
       .then(function (res) {

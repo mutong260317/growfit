@@ -16,7 +16,7 @@ PLANS_JSON = DATA_DIR / "plans.json"
 PLANS_JS = DATA_DIR / "plans.js"
 EXERCISES_JS = DATA_DIR / "exercises.js"
 MEDIA_MAP_JS = DATA_DIR / "media_map.js"
-ASSETS_EX_DIR = BASE_DIR / "assets" / "exercises"
+ANATOMY_JS = DATA_DIR / "anatomy_paths.js"
 INDEX_HTML = BASE_DIR / "index.html"
 STYLES_CSS = BASE_DIR / "styles.css"
 APP_JS = BASE_DIR / "app.js"
@@ -51,11 +51,19 @@ def main() -> int:
     defined_names = set(re.findall(r'^\s*"([^"]+)":\s*\{', ex_text, flags=re.MULTILINE))
 
     if not MEDIA_MAP_JS.exists():
-        print(f"[ERROR] 缺少媒体映射文件: {MEDIA_MAP_JS}，请先运行 fetch_exercise_media.py", file=sys.stderr)
+        print(f"[ERROR] 缺少媒体映射文件: {MEDIA_MAP_JS}，请先运行 fetch_v2_assets.py", file=sys.stderr)
         return 1
+    if not ANATOMY_JS.exists():
+        print(f"[ERROR] 缺少人体解剖路径文件: {ANATOMY_JS}，请先运行 fetch_v2_assets.py", file=sys.stderr)
+        return 1
+
     media_text = MEDIA_MAP_JS.read_text(encoding="utf-8")
-    media_pairs = re.findall(r'^\s*"([^"]+)":\s*\{\s*"id":\s*"([^"]+)"', media_text, flags=re.MULTILINE)
-    media_dict = dict(media_pairs)
+    anatomy_text = ANATOMY_JS.read_text(encoding="utf-8")
+    m_json = re.search(r"window\.EXERCISE_MEDIA\s*=\s*(\{[\s\S]*\})\s*;", media_text)
+    if not m_json:
+        print("[ERROR] 无法解析 media_map.js 中的 EXERCISE_MEDIA", file=sys.stderr)
+        return 1
+    media_dict = json.loads(m_json.group(1))
 
     used_strength = set()
     used_warmups = set()
@@ -90,9 +98,12 @@ def main() -> int:
         return 1
 
     for name in sorted(all_used):
-        ex_id = media_dict[name]
-        for frame in ("0.jpg", "1.jpg"):
-            img_p = ASSETS_EX_DIR / ex_id / frame
+        frames = media_dict[name].get("frames", [])
+        if len(frames) < 2:
+            print(f"[ERROR] 动作 {name} 缺少双帧图片", file=sys.stderr)
+            return 1
+        for rel in frames:
+            img_p = BASE_DIR / rel.lstrip("./")
             if not img_p.exists() or img_p.stat().st_size <= 1000:
                 print(f"[ERROR] 缺少或损坏动作图: {img_p} ({name})", file=sys.stderr)
                 return 1
@@ -103,6 +114,7 @@ def main() -> int:
     js_plans = escape_script_tag(plans_js_content)
     js_ex = escape_script_tag(ex_text)
     js_media = escape_script_tag("window.__GROW_STANDALONE__ = true;\n" + media_text)
+    js_anatomy = escape_script_tag(anatomy_text)
     js_app = escape_script_tag(APP_JS.read_text(encoding="utf-8"))
 
     # 移除 manifest link 和独立 SW 注册脚本，内联 CSS 与 JS（用 lambda 避免 replacement 反斜杠转义）
@@ -128,6 +140,11 @@ def main() -> int:
         html,
     )
     html = re.sub(
+        r'\s*<script src="\./data/anatomy_paths\.js"></script>',
+        lambda _: f"\n  <script>\n{js_anatomy}\n  </script>",
+        html,
+    )
+    html = re.sub(
         r'\s*<script src="\./app\.js"></script>',
         lambda _: f"\n  <script>\n{js_app}\n  </script>",
         html,
@@ -139,7 +156,7 @@ def main() -> int:
         html,
     )
 
-    for marker in ("window.FITNESS_PLANS", "window.EXERCISE_GUIDE", "window.EXERCISE_MEDIA", "STORAGE_PREFIX", "--accent-gradient"):
+    for marker in ("window.FITNESS_PLANS", "window.EXERCISE_GUIDE", "window.EXERCISE_MEDIA", "window.ANATOMY_PATHS", "STORAGE_PREFIX", "--accent-gradient"):
         if marker not in html:
             print(f"[ERROR] 单文件打包结果缺少关键内容: {marker}", file=sys.stderr)
             return 1

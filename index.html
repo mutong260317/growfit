@@ -33,6 +33,13 @@
       </nav>
 
       <div class="topbar-actions">
+        <button type="button" class="icon-chip" data-act="open-plate-calc" title="杠铃配片与 1RM 计算">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <rect x="4" y="3" width="16" height="18" rx="3"/>
+            <path d="M8 7h8M8 12h2M14 12h2M8 16h2M14 16h2"/>
+          </svg>
+          <span>配片</span>
+        </button>
         <button type="button" class="icon-chip" data-act="toggle-unit" title="切换重量单位">
           <span id="unitBtnText">KG</span>
         </button>
@@ -50,9 +57,11 @@
   <main id="appRoot" class="main-wrap"></main>
 
   <footer class="app-footer">
-    <span>轻练 · GrowFit · <span id="appVersion">v1.1.0</span> · 数据仅存本机</span>
+    <span>轻练 · GrowFit · <span id="appVersion">v2.0.0</span> · 数据仅存本机</span>
     <span aria-hidden="true">·</span>
-    <span>图示源自 free-exercise-db</span>
+    <span>Exercise data by <a class="footer-link" href="https://repdb.co" target="_blank" rel="nofollow noopener noreferrer">RepDB (repdb.co)</a></span>
+    <span aria-hidden="true">·</span>
+    <span>肌群图 MuscleMapJS</span>
     <span aria-hidden="true">·</span>
     <button type="button" id="forceRefreshBtn" class="footer-link">检查更新</button>
   </footer>
@@ -86,6 +95,7 @@
   <script src="./data/plans.js"></script>
   <script src="./data/exercises.js"></script>
   <script src="./data/media_map.js"></script>
+  <script src="./data/anatomy_paths.js"></script>
   <script src="./app.js"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
