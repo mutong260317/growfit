@@ -2571,30 +2571,27 @@
     }
   });
 
-  // 检查更新与强刷代码缓存（保留图片缓存省流量）
+  // 保留可用的离线壳，等新版本完整安装后由 SW 清理旧版本。
   var refreshBtn = document.getElementById('forceRefreshBtn');
   if (refreshBtn) {
     refreshBtn.addEventListener('click', function () {
+      if (navigator.onLine === false) {
+        showToast('当前离线，已保留可用版本');
+        return;
+      }
       showToast('正在检查并更新最新版本...');
-      var clearPromise = ('caches' in window)
-        ? caches.keys().then(function (keys) {
-            return Promise.all(
-              keys.filter(function (k) { return k !== 'growfit-media-v2.5'; }).map(function (k) { return caches.delete(k); })
-            );
-          }).catch(function () {})
-        : Promise.resolve();
-
-      var swPromise = ('serviceWorker' in navigator)
+      var swPromise = ('serviceWorker' in navigator && !window.__GROW_STANDALONE__)
         ? navigator.serviceWorker.getRegistration().then(function (reg) {
-            if (reg) {
+            if (reg && reg.scope === new URL('./', location.href).href) {
               if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
-              return reg.update().catch(function () {});
+              return reg.update();
             }
-          }).catch(function () {})
+          })
         : Promise.resolve();
-
-      Promise.all([clearPromise, swPromise]).finally(function () {
+      swPromise.then(function () {
         location.reload();
+      }).catch(function () {
+        showToast('暂时无法更新，已保留当前版本');
       });
     });
   }
