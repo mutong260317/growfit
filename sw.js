@@ -1,4 +1,4 @@
-var CACHE_NAME = 'growfit-cache-v2.5.0';
+var CACHE_NAME = 'growfit-cache-v2.5.1';
 var IMAGE_CACHE = 'growfit-media-v2.5';
 var ASSETS = [
   './',
@@ -27,12 +27,12 @@ self.addEventListener('activate', function (event) {
     caches.keys().then(function (keys) {
       return Promise.all(
         keys
-          .filter(function (k) { return k !== CACHE_NAME && k !== IMAGE_CACHE; })
+          .filter(function (k) { return (k.startsWith('growfit-cache-v') || k.startsWith('growfit-media-v')) &&
+            k !== CACHE_NAME && k !== IMAGE_CACHE; })
           .map(function (k) { return caches.delete(k); })
       );
-    })
+    }).then(function () { return self.clients.claim(); })
   );
-  self.clients.claim();
 });
 
 self.addEventListener('message', function (event) {
@@ -46,7 +46,7 @@ self.addEventListener('fetch', function (event) {
   var reqUrl;
   try {
     reqUrl = new URL(event.request.url);
-    if (reqUrl.origin !== self.location.origin) return;
+    if (!reqUrl.href.startsWith(self.registration.scope)) return;
   } catch (e) {
     return;
   }
@@ -62,7 +62,9 @@ self.addEventListener('fetch', function (event) {
         return cache.match(event.request).then(function (cached) {
           if (cached) return cached;
           return fetch(event.request).then(function (res) {
-            if (res && res.ok) cache.put(event.request, res.clone());
+            if (res && res.status === 200) {
+              event.waitUntil(cache.put(event.request, res.clone()).catch(function () {}));
+            }
             return res;
           });
         });
@@ -75,14 +77,16 @@ self.addEventListener('fetch', function (event) {
   event.respondWith(
     fetch(event.request, { cache: 'no-cache' })
       .then(function (res) {
-        if (res && res.ok) {
+        if (res && res.status === 200) {
           var clone = res.clone();
-          caches.open(CACHE_NAME).then(function (cache) { cache.put(event.request, clone); });
+          event.waitUntil(caches.open(CACHE_NAME).then(function (cache) {
+            return cache.put(event.request, clone);
+          }).catch(function () {}));
         }
         return res;
       })
       .catch(function () {
-        return caches.match(event.request);
+        return caches.open(CACHE_NAME).then(function (cache) { return cache.match(event.request); });
       })
   );
 });
